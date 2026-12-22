@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- teat -->
+    <path android:fillColor="#D9713C" android:pathData="M50,27 C50,24 52,22 54,22 C56,22 58,24 58,27 L59,33 L49,33 Z"/>
+    <!-- collar -->
+    <path android:fillColor="#B85A2B" android:pathData="M44,33 L64,33 C65.1,33 66,33.9 66,35 L66,39 C66,40.1 65.1,41 64,41 L44,41 C42.9,41 42,40.1 42,39 L42,35 C42,33.9 42.9,33 44,33 Z"/>
+    <!-- bottle -->
+    <path android:fillColor="#FFFDF9" android:strokeColor="#D9713C" android:strokeWidth="3"
+        android:pathData="M45,43 L63,43 C64.7,43 66,44.3 66,46 L66,80 C66,83.3 63.3,86 60,86 L48,86 C44.7,86 42,83.3 42,80 L42,46 C42,44.3 43.3,43 45,43 Z"/>
+    <!-- milk -->
+    <path android:fillColor="#F3C6A8" android:pathData="M43.5,62 L64.5,62 L64.5,80 C64.5,82.5 62.5,84.5 60,84.5 L48,84.5 C45.5,84.5 43.5,82.5 43.5,80 Z"/>
+    <!-- marks -->
+    <path android:fillColor="#D9713C" android:pathData="M56,50 L62,50 L62,52 L56,52 Z M56,56 L62,56 L62,58 L56,58 Z M56,68 L62,68 L62,70 L56,70 Z"/>
+</vector>

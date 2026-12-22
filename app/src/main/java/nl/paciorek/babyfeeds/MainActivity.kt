@@ -1,0 +1,196 @@
+package nl.paciorek.babyfeeds
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlin.concurrent.thread
+
+class MainActivity : Activity() {
+
+    private lateinit var web: WebView
+    private lateinit var prefs: Prefs
+    private val main = Handler(Looper.getMainLooper())
+
+    private var session: String? = null
+    private var sessionAt = 0L
+    private var loadedConfig = ""      // reload when settings change
+    private var loading = false
+
+    // Ingress sessions expire without a heartbeat; the HA frontend pings every minute too.
+    private val keepAlive = object : Runnable {
+        override fun run() {
+            val s = session
+            if (prefs.mode == "ha" && s != null) {
+                thread {
+                    val ok = HaSession(prefs.haUrl, prefs.haToken).validate(s)
+                    if (ok) sessionAt = System.currentTimeMillis() else main.post { session = null; load() }
+                }
+            }
+            main.postDelayed(this, 60_000)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        web = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#f6f1ea"))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            webChromeClient = WebChromeClient()
+            webViewClient = Client()
+            addJavascriptInterface(Bridge(), "BabyApp")
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        setContentView(web)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!prefs.isConfigured) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            return
+        }
+        val config = configKey()
+        val stale = prefs.mode == "ha" && System.currentTimeMillis() - sessionAt > 5 * 60_000
+        if (config != loadedConfig) load()
+        else if (stale) refreshSession()
+        main.removeCallbacks(keepAlive)
+        main.postDelayed(keepAlive, 60_000)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        main.removeCallbacks(keepAlive)
+    }
+
+    @Deprecated("Back navigation inside the app")
+    override fun onBackPressed() {
+        if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    private fun configKey() = listOf(prefs.mode, prefs.haUrl, prefs.haToken, prefs.directUrl, prefs.appKey, prefs.name).joinToString("|")
+
+    private fun nameParam() = if (prefs.name.isNotEmpty()) "name=" + Uri.encode(prefs.name) else ""
+
+    /** Load the Baby Feeds screens for the current settings. */
+    private fun load() {
+        if (loading) return
+        loadedConfig = configKey()
+        if (prefs.mode == "direct") {
+            val q = listOf("key=" + Uri.encode(prefs.appKey), nameParam()).filter { it.isNotEmpty() }.joinToString("&")
+            web.loadUrl("${prefs.directUrl}/?$q")
+            return
+        }
+        loading = true
+        showMessage("Connecting to Home Assistant…", null)
+        thread {
+            try {
+                val ha = HaSession(prefs.haUrl, prefs.haToken)
+                ha.lookupIngressPath(Prefs.ADDON_SLUG)?.let { prefs.ingressPath = it }
+                val s = ha.createSession()
+                main.post {
+                    session = s
+                    sessionAt = System.currentTimeMillis()
+                    setIngressCookie(s)
+                    val path = prefs.ingressPath.let { if (it.endsWith("/")) it else "$it/" }
+                    val q = nameParam()
+                    web.loadUrl(prefs.haUrl + path + (if (q.isNotEmpty()) "?$q" else ""))
+                    loading = false
+                }
+            } catch (e: Exception) {
+                main.post {
+                    loading = false
+                    showMessage("Can't connect", e.message ?: "Check your internet connection and the settings.")
+                }
+            }
+        }
+    }
+
+    private fun refreshSession() {
+        thread {
+            val ha = HaSession(prefs.haUrl, prefs.haToken)
+            val s = session
+            if (s != null && ha.validate(s)) { sessionAt = System.currentTimeMillis(); return@thread }
+            try {
+                val fresh = ha.createSession()
+                main.post { session = fresh; sessionAt = System.currentTimeMillis(); setIngressCookie(fresh) }
+            } catch (e: Exception) {
+                main.post { session = null; load() }
+            }
+        }
+    }
+
+    private fun setIngressCookie(s: String) {
+        val cm = CookieManager.getInstance()
+        cm.setCookie(prefs.haUrl, "ingress_session=$s; Path=/api/hassio_ingress/; Secure; SameSite=Strict")
+        cm.flush()
+    }
+
+    private fun showMessage(title: String, detail: String?) {
+        val esc = { s: String -> s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+        val html = """
+            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              body{margin:0;font:16px system-ui,sans-serif;background:#f6f1ea;color:#2b2520;display:flex;min-height:100vh;align-items:center;justify-content:center}
+              @media (prefers-color-scheme: dark){body{background:#16130f;color:#f1e9df}.c{background:#211c17!important;border-color:#342c24!important}}
+              .c{background:#fffdf9;border:1px solid #e9e1d6;border-radius:18px;padding:22px;margin:16px;max-width:420px}
+              h1{font-size:20px;margin:0 0 8px} p{color:#8a7f74;margin:0 0 16px}
+              button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:13px;width:100%;margin-top:8px;background:#d9713c;color:#fff}
+              button.g{background:#f3e4d7;color:#2b2520}
+            </style></head><body><div class="c">
+              <h1>${esc(title)}</h1>
+              ${if (detail != null) "<p>${esc(detail)}</p><button onclick=\"BabyApp.reload()\">Try again</button><button class=\"g\" onclick=\"BabyApp.openSettings()\">Settings</button>" else ""}
+            </div></body></html>
+        """.trimIndent()
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            val own = url.startsWith(prefs.haUrl.ifEmpty { "\u0000" }) || url.startsWith(prefs.directUrl.ifEmpty { "\u0000" })
+            if (!own) { // open other links outside the app
+                startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                return true
+            }
+            return false
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) {
+                showMessage("Can't reach the server", "${error.description}. Check your internet connection" +
+                    (if (prefs.mode == "direct") " and that Tailscale is on." else "."))
+            }
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            view.visibility = View.VISIBLE
+        }
+    }
+
+    /** Called from the web page (Settings tab and error screens). */
+    private inner class Bridge {
+        @JavascriptInterface fun openSettings() { main.post { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) } }
+        @JavascriptInterface fun reload() { main.post { session = null; loadedConfig = ""; load() } }
+        @JavascriptInterface fun isApp(): Boolean = true
+    }
+}

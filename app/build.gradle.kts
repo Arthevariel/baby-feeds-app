@@ -1,0 +1,42 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val buildNumber = (System.getenv("VERSION_CODE") ?: "1").toInt()
+
+android {
+    namespace = "nl.paciorek.babyfeeds"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "nl.paciorek.babyfeeds"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = buildNumber
+        versionName = "1.0.$buildNumber"
+    }
+
+    signingConfigs {
+        create("release") {
+            // The same key for every build, so new APKs install over old ones.
+            storeFile = file(System.getenv("KEYSTORE_FILE") ?: "release.jks")
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "babyfeeds"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
