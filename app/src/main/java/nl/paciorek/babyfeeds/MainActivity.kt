@@ -64,6 +64,14 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         setContentView(web)
+
+        // Feed reminders: start the background check, and ask once for permission to show notifications.
+        if (prefs.isConfigured) ReminderWorker.schedule(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && prefs.remindersOn && !prefs.askedNotifications &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            prefs.askedNotifications = true
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
     }
 
     override fun onResume() {
@@ -74,6 +82,7 @@ class MainActivity : Activity() {
         }
         val config = configKey()
         val stale = prefs.mode == "ha" && System.currentTimeMillis() - sessionAt > 5 * 60_000
+        if (config != loadedConfig) ReminderWorker.schedule(this)
         if (config != loadedConfig || (showingMessage && !loading)) load()
         else if (stale) refreshSession()
         main.removeCallbacks(keepAlive)

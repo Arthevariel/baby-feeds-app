@@ -47,4 +47,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // FileProvider, to hand a downloaded update to Android's installer
     implementation("androidx.core:core:1.13.1")
+    // Background check for feed reminders (survives reboots, respects battery saving)
+    implementation("androidx.work:work-runtime:2.9.1")
 }

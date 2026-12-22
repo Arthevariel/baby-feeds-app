@@ -41,6 +41,25 @@ class Prefs(context: Context) {
         get() = p.getString("name", "") ?: ""
         set(v) = p.edit().putString("name", v.trim()).apply()
 
+    /** Feed & vitamin reminders on this phone (the timing is set in the app's Settings tab, shared). */
+    var remindersOn: Boolean
+        get() = p.getBoolean("remindersOn", true)
+        set(v) = p.edit().putBoolean("remindersOn", v).apply()
+
+    /** Background bookkeeping for reminders. */
+    var lastFeedReminder: String
+        get() = p.getString("lastFeedReminder", "") ?: ""
+        set(v) = p.edit().putString("lastFeedReminder", v).apply()
+    var medReminders: Set<String>
+        get() = p.getStringSet("medReminders", emptySet()) ?: emptySet()
+        set(v) = p.edit().putStringSet("medReminders", v).apply()
+    var bgSession: String
+        get() = p.getString("bgSession", "") ?: ""
+        set(v) = p.edit().putString("bgSession", v).apply()
+    var askedNotifications: Boolean
+        get() = p.getBoolean("askedNotifications", false)
+        set(v) = p.edit().putBoolean("askedNotifications", v).apply()
+
     val isConfigured: Boolean
         get() = if (mode == "ha") haUrl.isNotEmpty() && haToken.isNotEmpty() else directUrl.isNotEmpty() && appKey.isNotEmpty()
 

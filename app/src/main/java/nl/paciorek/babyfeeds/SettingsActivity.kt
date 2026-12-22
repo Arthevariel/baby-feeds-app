@@ -8,6 +8,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -80,6 +81,10 @@ class SettingsActivity : Activity() {
         val name = field(prefs.name, "e.g. Adam").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
         root.addView(name)
 
+        val remind = CheckBox(this).apply { text = "Feed & vitamin reminders on this phone"; isChecked = prefs.remindersOn; textSize = 16f }
+        root.addView(remind, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(18) })
+        root.addView(note("When to remind (hours, quiet night time) is set in Baby Feeds → Settings tab, the same for both phones."))
+
         val save = Button(this).apply {
             text = "Save and connect"
             setTextColor(Color.WHITE)
@@ -110,6 +115,8 @@ class SettingsActivity : Activity() {
             prefs.haUrl = haUrl.text.toString(); prefs.haToken = haToken.text.toString()
             prefs.directUrl = dUrl.text.toString(); prefs.appKey = dKey.text.toString()
             prefs.name = name.text.toString()
+            prefs.remindersOn = remind.isChecked
+            ReminderWorker.schedule(this)
             finish()
         }
 
