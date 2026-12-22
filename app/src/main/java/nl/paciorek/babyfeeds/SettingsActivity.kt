@@ -20,6 +20,12 @@ import android.widget.Toast
 class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
+    private var updaterRef: Updater? = null
+
+    override fun onResume() {
+        super.onResume()
+        updaterRef?.resumePendingInstall()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,6 +112,15 @@ class SettingsActivity : Activity() {
             prefs.name = name.text.toString()
             finish()
         }
+
+        // Version + manual update check
+        val version = "1.0." + BuildConfig.VERSION_CODE
+        root.addView(note("Baby Feeds $version").apply { setPadding(0, px(26), 0, px(4)) })
+        val updater = Updater(this)
+        val upd = Button(this).apply { text = "Check for updates" }
+        upd.setOnClickListener { updater.check(manual = true) }
+        root.addView(upd, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(48)))
+        updaterRef = updater
 
         setContentView(ScrollView(this).apply { addView(root) })
     }

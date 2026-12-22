@@ -39,9 +39,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { buildConfig = true }
 }
 
 dependencies {
     // WebSocket client for Home Assistant's API (opening the add-on session)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // FileProvider, to hand a downloaded update to Android's installer
+    implementation("androidx.core:core:1.13.1")
 }

@@ -46,4 +46,4 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Baby Feeds 1.0.${{ github.run_number }}
           files: BabyFeeds-1.0.${{ github.run_number }}.apk
-          body: Install this APK on both phones. It updates the app in place; your settings stay.
+          body: ${{ github.event.head_commit.message || 'Manual build' }}

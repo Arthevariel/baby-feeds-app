@@ -23,6 +23,7 @@ class MainActivity : Activity() {
 
     private lateinit var web: WebView
     private lateinit var prefs: Prefs
+    private lateinit var updater: Updater
     private val main = Handler(Looper.getMainLooper())
 
     private var session: String? = null
@@ -48,6 +49,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        updater = Updater(this)
         web = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#f6f1ea"))
             settings.javaScriptEnabled = true
@@ -75,6 +77,8 @@ class MainActivity : Activity() {
         else if (stale) refreshSession()
         main.removeCallbacks(keepAlive)
         main.postDelayed(keepAlive, 60_000)
+        updater.resumePendingInstall()
+        updater.checkIfDue()
     }
 
     override fun onPause() {
@@ -192,5 +196,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun openSettings() { main.post { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) } }
         @JavascriptInterface fun reload() { main.post { session = null; loadedConfig = ""; load() } }
         @JavascriptInterface fun isApp(): Boolean = true
+        @JavascriptInterface fun checkForUpdate() { main.post { updater.check(manual = true) } }
+        @JavascriptInterface fun version(): String = "1.0." + BuildConfig.VERSION_CODE
     }
 }
