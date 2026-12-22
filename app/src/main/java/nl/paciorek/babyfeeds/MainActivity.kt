@@ -105,10 +105,11 @@ class MainActivity : Activity() {
         main.removeCallbacks(keepAlive)
     }
 
-    /** Back closes an open edit sheet; otherwise it leaves the app (like the home button). */
+    /** Back steps back inside the page when it can; otherwise it leaves the app (like the home button). */
     @Deprecated("Back navigation inside the app")
     override fun onBackPressed() {
-        val js = "(function(){var s=document.getElementById('sheet');if(s&&s.classList.contains('on')){" +
+        // The page decides first (closes a window, leaves a settings page, goes back to Today); older pages: just the window.
+        val js = "(function(){if(window.babyBack)return !!window.babyBack();var s=document.getElementById('sheet');if(s&&s.classList.contains('on')){" +
             "s.classList.remove('on');var c=document.getElementById('scrim');if(c)c.classList.remove('on');return true}return false})()"
         web.evaluateJavascript(js) { handled -> if (handled != "true") moveTaskToBack(true) }
     }

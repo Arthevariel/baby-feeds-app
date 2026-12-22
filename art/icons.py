@@ -5,7 +5,7 @@
 import bpy, bmesh, math, sys, os
 from mathutils import Vector
 
-NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin')
+NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin', 'bell', 'heart', 'link')
 OUT = '/home/claude/art/icons'
 try:
     bpy.ops.preferences.addon_enable(module='cycles')
@@ -181,6 +181,34 @@ def build(name):
         sc.location = (0.95, -0.25, -0.75)
         handle = cube((0.95, -0.25, -0.38), (0.07, 0.04, 0.6), material('Handle', CREAM, rough=0.3), bevel=0.4)
         root.rotation_euler = (0, 0, math.radians(-12))
+    elif name == 'bell':
+        gold = material('Bell', GOLD, rough=0.25, coat=0.7)
+        bell = lathe('Bell', [(0, 1.0), (0.12, 0.99), (0.3, 0.9), (0.42, 0.7), (0.47, 0.35), (0.55, 0.05), (0.72, -0.1), (0.74, -0.18), (0.66, -0.2), (0.0, -0.2)])
+        bell.data.materials.append(gold); smooth(bell, subsurf=2); bell.parent = root
+        knob = lathe('Knob', [(0, 0.95), (0.1, 0.97), (0.12, 1.06), (0.08, 1.14), (0, 1.15)])
+        knob.data.materials.append(material('Knob', ACCENT, rough=0.3, coat=0.5)); smooth(knob, subsurf=2); knob.parent = root
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.16, location=(0, 0, -0.3))
+        c = bpy.context.object; c.data.materials.append(material('Clap', ACCENT, rough=0.3, coat=0.5)); smooth(c, subsurf=0); c.parent = root
+        root.rotation_euler = (math.radians(8), 0, math.radians(-14))
+    elif name == 'heart':
+        # metaballs: two round lobes and a tapering chain down to the tip, all melted into one shape
+        mb = bpy.data.metaballs.new('HeartMB'); mb.resolution = 0.03; mb.render_resolution = 0.02; mb.threshold = 0.6
+        for (x, z, r) in ((-0.34, 0.2, 0.5), (0.34, 0.2, 0.5), (-0.2, -0.12, 0.42), (0.2, -0.12, 0.42),
+                          (-0.08, -0.4, 0.3), (0.08, -0.4, 0.3), (0, -0.58, 0.2), (0, -0.7, 0.12)):
+            e = mb.elements.new(); e.co = (x, 0, z); e.radius = r; e.stiffness = 2.2
+        o = bpy.data.objects.new('Heart', mb); bpy.context.collection.objects.link(o)
+        o.scale = (1, 0.62, 1); mb.materials.append(material('Heart', ACCENT, rough=0.25, coat=0.7, sss=0.1))
+        bpy.context.view_layer.objects.active = o; o.select_set(True)
+        bpy.ops.object.convert(target='MESH')
+        h = bpy.context.object; smooth(h, subsurf=1); h.parent = root
+        root.rotation_euler = (0, 0, math.radians(-10))
+    elif name == 'link':
+        def ring(loc, rot, mat):
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.48, minor_radius=0.15, location=loc, rotation=rot, major_segments=64, minor_segments=24)
+            t = bpy.context.object; t.scale = (1, 0.62, 1); t.data.materials.append(mat); smooth(t, subsurf=1); t.parent = root
+        ring((-0.38, 0, 0), (math.radians(90), 0, 0), material('LinkA', BLUE, rough=0.25, coat=0.6))
+        ring((0.38, 0, 0), (0, 0, 0), material('LinkB', ACCENT, rough=0.25, coat=0.6))
+        root.rotation_euler = (math.radians(20), math.radians(-30), math.radians(-8))
     return root
 
 
@@ -196,7 +224,7 @@ def render(name):
     build(name)
     bpy.context.view_layer.update()
     # auto-frame: bounding box of all meshes, seen from the camera direction
-    pts = [o.matrix_world @ Vector(c) for o in scene.objects if o.type == 'MESH' for c in o.bound_box]
+    pts = [o.matrix_world @ Vector(c) for o in scene.objects if o.type in ('MESH', 'CURVE') for c in o.bound_box]
     lo = Vector([min(p[i] for p in pts) for i in range(3)]); hi = Vector([max(p[i] for p in pts) for i in range(3)])
     center = (lo + hi) / 2; size = max((hi - lo).x, (hi - lo).z, (hi - lo).y * 0.6)
     area('Key', (-3, -4, 4.5), 700, 3.5, '#fff1e2')
