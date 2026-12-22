@@ -244,5 +244,22 @@ class MainActivity : Activity() {
         @JavascriptInterface fun isApp(): Boolean = true
         @JavascriptInterface fun checkForUpdate() { main.post { updater.check(manual = true) } }
         @JavascriptInterface fun version(): String = "1.0." + BuildConfig.VERSION_CODE
+        /** Share a picture made by the page (base64 PNG), e.g. the month-birthday card. */
+        @JavascriptInterface fun shareImage(base64: String, fileName: String) {
+            thread {
+                try {
+                    val dir = java.io.File(cacheDir, "share").apply { mkdirs() }
+                    val safe = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "baby-feeds.png" }
+                    val f = java.io.File(dir, safe)
+                    f.writeBytes(android.util.Base64.decode(base64, android.util.Base64.DEFAULT))
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.updates", f)
+                    val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    main.post { startActivity(Intent.createChooser(send, "Share card")) }
+                } catch (e: Exception) {
+                    main.post { android.widget.Toast.makeText(this@MainActivity, "Couldn't share: ${e.message}", android.widget.Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
     }
 }

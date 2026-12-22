@@ -5,7 +5,7 @@
 import bpy, bmesh, math, sys, os
 from mathutils import Vector
 
-NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear')
+NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin')
 OUT = '/home/claude/art/icons'
 try:
     bpy.ops.preferences.addon_enable(module='cycles')
@@ -131,6 +131,56 @@ def build(name):
         hub = lathe('Hub', [(0.0, -0.1), (0.22, -0.1), (0.25, -0.05), (0.25, 0.22), (0.21, 0.26), (0, 0.26)])
         hub.data.materials.append(material('Hub', ACCENT, rough=0.3, coat=0.5)); smooth(hub, subsurf=2); hub.parent = root
         root.rotation_euler = (math.radians(58), 0, math.radians(18))
+    elif name == 'cake':
+        sponge = material('Sponge', '#eec29a', rough=0.6, sss=0.2)
+        cream = material('Cream', '#fffaf3', rough=0.35, coat=0.3, sss=0.15)
+        peach = material('Drip', '#e07a45', rough=0.25, coat=0.6)
+        plate = lathe('Plate', [(0, -0.06), (1.25, -0.06), (1.32, -0.02), (1.3, 0.02), (0, 0.02)])
+        plate.data.materials.append(material('Plate', '#d9c6b2', rough=0.3, coat=0.6)); smooth(plate, subsurf=2); plate.parent = root
+        body = lathe('Cake', [(0, 0.02), (0.95, 0.02), (1.0, 0.08), (1.0, 0.72), (0.96, 0.78), (0, 0.78)])
+        body.data.materials.append(sponge); smooth(body, subsurf=2); body.parent = root
+        top = lathe('Top', [(0, 0.76), (0.98, 0.76), (1.03, 0.72), (1.04, 0.64), (1.02, 0.6), (1.0, 0.6), (1.0, 0.8), (0.9, 0.86), (0, 0.87)])
+        top.data.materials.append(peach); smooth(top, subsurf=2); top.parent = root
+        for k in range(14):
+            a = 2 * math.pi * k / 14
+            ln = 0.18 + 0.16 * ((k * 7) % 5) / 4
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.07, location=(1.015 * math.cos(a), 1.015 * math.sin(a), 0.62 - ln / 2))
+            d = bpy.context.object; d.scale = (1, 1, ln / 0.14 * 0.9); d.data.materials.append(peach); smooth(d, subsurf=0); d.parent = root
+        for k in range(8):
+            a = 2 * math.pi * k / 8 + 0.2
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.11, location=(0.72 * math.cos(a), 0.72 * math.sin(a), 0.93))
+            c = bpy.context.object; c.scale = (1, 1, 0.8); c.data.materials.append(cream); smooth(c, subsurf=0); c.parent = root
+        candle = lathe('Candle', [(0, 0.85), (0.075, 0.85), (0.075, 1.45), (0.06, 1.48), (0, 1.48)])
+        candle.data.materials.append(material('Candle', ACCENT, rough=0.3, coat=0.5)); smooth(candle, subsurf=1); candle.parent = root
+        for z in (0.98, 1.16, 1.34):
+            st = lathe('Stripe', [(0.074, z), (0.08, z), (0.08, z + 0.05), (0.074, z + 0.05)])
+            st.data.materials.append(cream); smooth(st, subsurf=0); st.parent = root
+        flame = lathe('Flame', [(0, 1.5), (0.05, 1.53), (0.07, 1.6), (0.05, 1.7), (0.02, 1.78), (0, 1.82)])
+        flame.data.materials.append(material('Flame', '#ffb347', rough=0.3, emission='#ff9a2e', es=3.0)); smooth(flame, subsurf=2); flame.parent = root
+        for i, (x, z, col) in enumerate(((-1.3, 1.5, BLUE), (1.35, 1.35, GOLD), (-1.1, 0.4, ACCENT), (1.25, 0.25, BLUE), (0.6, 1.85, ACCENT), (-0.55, 1.95, GOLD))):
+            bpy.ops.mesh.primitive_ico_sphere_add(radius=0.06, subdivisions=1, location=(x, -0.3, z))
+            o = bpy.context.object; o.data.materials.append(material('Conf%d' % i, col, rough=0.3, coat=0.4))
+        root.rotation_euler = (math.radians(14), 0, 0)
+    elif name == 'tin':
+        body = lathe('Tin', [(0, -0.9), (0.62, -0.9), (0.68, -0.85), (0.7, -0.75), (0.7, 0.62), (0.68, 0.7), (0, 0.7)])
+        body.data.materials.append(material('TinBody', '#f3e9dd', rough=0.3, coat=0.6)); smooth(body, subsurf=2); body.parent = root
+        band = lathe('Band', [(0.705, -0.45), (0.72, -0.42), (0.72, 0.18), (0.705, 0.21)])
+        band.data.materials.append(material('Band', ACCENT, rough=0.3, coat=0.5)); smooth(band, subsurf=1); band.parent = root
+        lid = lathe('Lid', [(0, 0.66), (0.72, 0.66), (0.75, 0.7), (0.75, 0.84), (0.72, 0.88), (0, 0.9)])
+        lid.data.materials.append(material('Lid', BLUE, rough=0.3, coat=0.6)); smooth(lid, subsurf=2); lid.parent = root
+        # little heart on the band
+        hm = material('Heart', CREAM, rough=0.3, coat=0.3)
+        for dx in (-0.05, 0.05):
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.065, location=(dx, -0.72, -0.1))
+            h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, subsurf=0); h.parent = root
+        bpy.ops.mesh.primitive_cube_add(size=0.11, location=(0, -0.72, -0.15), rotation=(0, math.radians(45), 0))
+        h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, bevel=0.2, subsurf=1); h.parent = root
+        # scoop leaning against the tin
+        sc = lathe('Scoop', [(0, -0.12), (0.18, -0.12), (0.22, -0.06), (0.23, 0.08), (0.2, 0.08), (0.19, -0.04), (0.15, -0.08), (0, -0.08)])
+        sc.data.materials.append(material('Scoop', CREAM, rough=0.3, coat=0.5)); smooth(sc, subsurf=2)
+        sc.location = (0.95, -0.25, -0.75)
+        handle = cube((0.95, -0.25, -0.38), (0.07, 0.04, 0.6), material('Handle', CREAM, rough=0.3), bevel=0.4)
+        root.rotation_euler = (0, 0, math.radians(-12))
     return root
 
 
@@ -161,6 +211,7 @@ def render(name):
     cam.rotation_euler = (center - cam.location).to_track_quat('-Z', 'Y').to_euler()
     scene.render.engine = 'CYCLES'; scene.cycles.device = 'CPU'; scene.cycles.samples = 48; scene.cycles.use_denoising = True
     scene.render.film_transparent = True; scene.view_settings.view_transform = 'Standard'
+    if name == 'cake': scene.view_settings.exposure = -0.7
     scene.render.resolution_x = scene.render.resolution_y = 320
     scene.render.image_settings.file_format = 'PNG'; scene.render.image_settings.color_mode = 'RGBA'
     os.makedirs(OUT, exist_ok=True)
