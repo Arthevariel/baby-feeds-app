@@ -22,8 +22,25 @@ class HaSession(private val baseUrl: String, private val token: String) {
         .replaceFirst(Regex("^https://", RegexOption.IGNORE_CASE), "wss://")
         .replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "ws://") + "/api/websocket"
 
-    /** One supervisor/api call on its own short-lived WebSocket connection. */
+    /** Thrown when this Home Assistant doesn't know a command (older version). */
+    class UnknownCommand : Exception("unknown command")
+
+    /** One supervisor/api call (admin users only). */
     private fun supervisor(endpoint: String, method: String, data: JSONObject? = null): JSONObject {
+        val call = JSONObject().put("type", "supervisor/api").put("endpoint", endpoint).put("method", method)
+        if (data != null) call.put("data", data)
+        return command(call)
+    }
+
+    /**
+     * The add-on panel commands Home Assistant offers to every user (admin or not), as long as the
+     * add-on is shown in the sidebar and not limited to admins. Older versions don't have them.
+     */
+    private fun <T> panelOr(panelCall: () -> T, adminCall: () -> T): T =
+        try { panelCall() } catch (e: UnknownCommand) { adminCall() }
+
+    /** One WebSocket command on its own short-lived connection. */
+    private fun command(call: JSONObject): JSONObject {
         val done = CountDownLatch(1)
         var result: JSONObject? = null
         var failure: String? = null
@@ -37,19 +54,16 @@ class HaSession(private val baseUrl: String, private val token: String) {
                         failure = "Home Assistant refused the token. Create a new long-lived token in your Home Assistant profile."
                         webSocket.close(1000, null); done.countDown()
                     }
-                    "auth_ok" -> {
-                        val call = JSONObject().put("id", 1).put("type", "supervisor/api")
-                            .put("endpoint", endpoint).put("method", method)
-                        if (data != null) call.put("data", data)
-                        webSocket.send(call.toString())
-                    }
+                    "auth_ok" -> webSocket.send(JSONObject(call.toString()).put("id", 1).toString())
                     "result" -> if (msg.optInt("id") == 1) {
                         if (msg.optBoolean("success")) {
                             result = msg.optJSONObject("result") ?: JSONObject()
                         } else {
                             val err = msg.optJSONObject("error")
                             failure = when (err?.optString("code")) {
-                                "unauthorized" -> "This Home Assistant user isn't allowed to open the add-on."
+                                "unknown_command" -> UNKNOWN
+                                "unauthorized" -> "This Home Assistant user isn't allowed to open the add-on. " +
+                                    "In Home Assistant: Settings → Add-ons → Baby Feed Bot → switch on \"Show in sidebar\"."
                                 else -> "Home Assistant: " + (err?.optString("message") ?: "request failed")
                             }
                         }
@@ -75,31 +89,41 @@ class HaSession(private val baseUrl: String, private val token: String) {
             ws.cancel()
             throw HaError("Home Assistant didn't answer in time.")
         }
-        failure?.let { throw HaError(it) }
+        failure?.let { if (it == UNKNOWN) throw UnknownCommand() else throw HaError(it) }
         return result ?: JSONObject()
     }
 
     /** Current ingress path of the add-on, or null if this user may not look it up. */
     fun lookupIngressPath(slug: String): String? = try {
-        supervisor("/addons/$slug/info", "get").optString("ingress_url").takeIf { it.isNotBlank() }
+        panelOr(
+            { command(JSONObject().put("type", "supervisor/ingress/info").put("slug", slug)) },
+            { supervisor("/addons/$slug/info", "get") },
+        ).optString("ingress_url").takeIf { it.isNotBlank() }
     } catch (e: Exception) {
         null
     }
 
     /** New ingress session id. */
-    fun createSession(): String =
-        supervisor("/ingress/session", "post").optString("session").takeIf { it.isNotBlank() }
+    fun createSession(slug: String = Prefs.ADDON_SLUG): String =
+        panelOr(
+            { command(JSONObject().put("type", "supervisor/ingress/session").put("slug", slug)) },
+            { supervisor("/ingress/session", "post") },
+        ).optString("session").takeIf { it.isNotBlank() }
             ?: throw HaError("Home Assistant didn't return an ingress session.")
 
     /** Keeps a session alive; false means it expired. */
     fun validate(session: String): Boolean = try {
-        supervisor("/ingress/validate_session", "post", JSONObject().put("session", session))
+        panelOr(
+            { command(JSONObject().put("type", "supervisor/ingress/validate_session").put("session", session)) },
+            { supervisor("/ingress/validate_session", "post", JSONObject().put("session", session)) },
+        )
         true
     } catch (e: Exception) {
         false
     }
 
     companion object {
+        private const val UNKNOWN = "\u0000unknown"
         private val client: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
