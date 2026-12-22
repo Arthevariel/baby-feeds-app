@@ -40,3 +40,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+dependencies {
+    // WebSocket client for Home Assistant's API (opening the add-on session)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+}
