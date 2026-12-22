@@ -5,7 +5,7 @@
 import bpy, bmesh, math, sys, os
 from mathutils import Vector
 
-NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin', 'bell', 'heart', 'link', 'medal')
+NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin', 'bell', 'heart', 'link', 'medal', 'jar')
 OUT = '/home/claude/art/icons'
 try:
     bpy.ops.preferences.addon_enable(module='cycles')
@@ -219,6 +219,28 @@ def build(name):
             cube((side * 0.22, 0.05, 0.75), (0.26, 0.06, 0.75), material('Ribbon%d' % side, BLUE if side < 0 else ACCENT, rough=0.4), bevel=0.15,
                  rot=(0, side * math.radians(-18), 0), parent=root)
         root.rotation_euler = (0, 0, math.radians(-10))
+    elif name == 'jar':
+        glass = material('JarGlass', '#ffffff', rough=0.03, transmission=0.95, coat=0.7)
+        puree = material('Puree', '#ff8a1f', rough=0.4, sss=0.15, emission='#ff7a10', es=0.15)
+        jar = lathe('Jar', [(0, -0.75), (0.5, -0.75), (0.58, -0.68), (0.6, -0.5), (0.6, 0.35), (0.55, 0.45), (0.47, 0.5), (0.47, 0.58), (0, 0.58)])
+        jar.data.materials.append(glass); smooth(jar, subsurf=2); jar.parent = root
+        fill = lathe('Fill', [(0, -0.71), (0.48, -0.71), (0.55, -0.64), (0.565, -0.5), (0.565, 0.22), (0.4, 0.26), (0.2, 0.3), (0, 0.29)])
+        fill.data.materials.append(puree); smooth(fill, subsurf=2); fill.parent = root
+        lid = lathe('Lid', [(0, 0.54), (0.52, 0.54), (0.55, 0.58), (0.55, 0.78), (0.51, 0.82), (0, 0.84)])
+        lid.data.materials.append(material('JarLid', BLUE, rough=0.3, coat=0.6)); smooth(lid, subsurf=2); lid.parent = root
+        for k in range(24):  # grip ridges
+            a = 2 * math.pi * k / 24
+            cube((0.555 * math.cos(a), 0.555 * math.sin(a), 0.68), (0.02, 0.04, 0.16), bpy.data.materials['JarLid'], bevel=0.3, rot=(0, 0, a), parent=root)
+        band = lathe('JarLabel', [(0.605, -0.42), (0.615, -0.4), (0.615, 0.08), (0.605, 0.1)])
+        band.data.materials.append(material('JarPaper', '#fff4dc', rough=0.6)); smooth(band, subsurf=1); band.parent = root
+        # a little heart on the label
+        hm = material('JarHeart', ACCENT, rough=0.3, coat=0.3)
+        for dx in (-0.045, 0.045):
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.06, location=(dx, -0.62, -0.13))
+            h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, subsurf=0); h.parent = root
+        bpy.ops.mesh.primitive_cube_add(size=0.1, location=(0, -0.62, -0.175), rotation=(0, math.radians(45), 0))
+        h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, bevel=0.2, subsurf=1); h.parent = root
+        root.rotation_euler = (0, 0, math.radians(-14))
     return root
 
 
