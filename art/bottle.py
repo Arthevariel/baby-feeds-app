@@ -8,7 +8,9 @@
 import bpy, bmesh, math, sys
 from mathutils import Vector
 
-MODES = ('icon', 'hero', 'night', 'empty', 'scale')
+MODES = ('icon', 'hero', 'night', 'empty', 'scale', 'fill')
+import os
+FILL = float(os.environ.get('FILL', '0.55'))
 MODE = sys.argv[-1] if sys.argv[-1] in MODES else 'icon'
 try:
     bpy.ops.preferences.addon_enable(module='cycles')
@@ -76,7 +78,20 @@ body = lathe('Body', [(0.0, -0.82), (0.40, -0.82), (0.50, -0.74), (0.52, -0.55),
 body.data.materials.append(material('Plastic', PLASTIC, rough=0.06, transmission=0.88, coat=0.6))
 smooth(body, subsurf=2)
 
-milk = lathe('Milk', [(0.0, -0.78), (0.37, -0.78), (0.46, -0.71), (0.48, -0.55), (0.455, -0.05),
+MILK_WALL = [(0.37, -0.78), (0.46, -0.71), (0.48, -0.55), (0.455, -0.05), (0.465, 0.12), (0.49, 0.45), (0.475, 0.66)]
+def milk_profile(f):
+    top = -0.74 + f * (0.66 + 0.74)
+    pts = [(0.0, -0.78)]
+    for i, (r, z) in enumerate(MILK_WALL):
+        if z < top: pts.append((r, z))
+        else:
+            r0, z0 = MILK_WALL[i - 1] if i else (0.0, -0.78)
+            pts.append((r0 + (r - r0) * (top - z0) / (z - z0), top)); break
+    else:
+        pts.append((MILK_WALL[-1][0], top))
+    pts.append((0.0, top))
+    return pts
+milk = lathe('Milk', milk_profile(FILL) if MODE == 'fill' else [(0.0, -0.78), (0.37, -0.78), (0.46, -0.71), (0.48, -0.55), (0.455, -0.05),
                       (0.465, 0.12), (0.0, 0.12)])
 milk.data.materials.append(material('Milk', MILK, rough=0.3, sss=0.35))
 smooth(milk, subsurf=2)
@@ -194,10 +209,10 @@ if MODE == 'scale':
         h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, subsurf=0)
     bpy.ops.mesh.primitive_cube_add(size=0.1, location=(0.62, -0.62, 0.485), rotation=(0, math.radians(45), 0))
     h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, bevel=0.2, subsurf=1)
-if MODE == 'hero':
+if MODE in ('hero', 'fill'):
     root.rotation_euler = (0, math.radians(-9), math.radians(-20))
     root.location = (0.05, 0, 0)
-    stars(((-0.95, 1.35, 0.075), (-1.15, 0.45, 0.05), (0.95, 1.6, 0.06), (1.05, 0.55, 0.045)))
+    if MODE == 'hero': stars(((-0.95, 1.35, 0.075), (-1.15, 0.45, 0.05), (0.95, 1.6, 0.06), (1.05, 0.55, 0.045)))
 
 # soft contact shadow on an invisible floor
 # (no floor: a shadow catcher shows as a grey patch on light backgrounds)
@@ -220,7 +235,7 @@ cam_data = bpy.data.cameras.new('Cam'); cam = bpy.data.objects.new('Cam', cam_da
 scene.camera = cam
 cam_data.lens = 85
 CAM = {'icon': ((0, -11.9, 2.5), 0.47), 'hero': ((0, -11.2, 2.2), 0.55), 'night': ((0, -11.6, 2.2), 0.7),
-       'empty': ((0, -11.6, 3.2), 0.3), 'scale': ((0, -7.6, 3.4), 0.18)}
+       'empty': ((0, -11.6, 3.2), 0.3), 'scale': ((0, -7.6, 3.4), 0.18), 'fill': ((0, -9.0, 2.0), 0.5)}
 loc, tz = CAM[MODE]
 target = Vector((0, 0, tz)); cam.location = Vector(loc)
 cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
@@ -235,6 +250,6 @@ scene.view_settings.view_transform = 'Standard'
 scene.render.resolution_x = scene.render.resolution_y = 512 if MODE == 'icon' else 480
 scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGBA'
-scene.render.filepath = '/home/claude/art/' + {'icon': 'icon_fg', 'hero': 'hero', 'night': 'hero-night', 'empty': 'empty', 'scale': 'scale'}[MODE] + '.png'
+scene.render.filepath = '/home/claude/art/' + ({'icon': 'icon_fg', 'hero': 'hero', 'night': 'hero-night', 'empty': 'empty', 'scale': 'scale'}.get(MODE) or 'fill-%d' % round(FILL * 100)) + '.png'
 bpy.ops.render.render(write_still=True)
 print('saved', scene.render.filepath)

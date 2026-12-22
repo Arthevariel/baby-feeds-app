@@ -5,7 +5,7 @@
 import bpy, bmesh, math, sys, os
 from mathutils import Vector
 
-NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin', 'bell', 'heart', 'link')
+NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin', 'bell', 'heart', 'link', 'medal')
 OUT = '/home/claude/art/icons'
 try:
     bpy.ops.preferences.addon_enable(module='cycles')
@@ -209,6 +209,16 @@ def build(name):
         ring((-0.38, 0, 0), (math.radians(90), 0, 0), material('LinkA', BLUE, rough=0.25, coat=0.6))
         ring((0.38, 0, 0), (0, 0, 0), material('LinkB', ACCENT, rough=0.25, coat=0.6))
         root.rotation_euler = (math.radians(20), math.radians(-30), math.radians(-8))
+    elif name == 'medal':
+        goldm = material('Gold', GOLD, rough=0.22, coat=0.8)
+        disc = lathe('Disc', [(0, -0.09), (0.52, -0.09), (0.58, -0.04), (0.58, 0.04), (0.52, 0.09), (0.44, 0.09), (0.42, 0.06), (0, 0.06)])
+        disc.data.materials.append(goldm); smooth(disc, subsurf=2); disc.rotation_euler = (math.radians(90), 0, 0); disc.parent = root
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, location=(0, -0.08, 0))
+        st = bpy.context.object; st.scale = (1, 0.35, 1); st.data.materials.append(material('Star', ACCENT, rough=0.3, coat=0.5)); smooth(st, subsurf=0); st.parent = root
+        for side in (-1, 1):
+            cube((side * 0.22, 0.05, 0.75), (0.26, 0.06, 0.75), material('Ribbon%d' % side, BLUE if side < 0 else ACCENT, rough=0.4), bevel=0.15,
+                 rot=(0, side * math.radians(-18), 0), parent=root)
+        root.rotation_euler = (0, 0, math.radians(-10))
     return root
 
 
