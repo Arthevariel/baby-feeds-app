@@ -1,11 +1,15 @@
 """Baby Feeds artwork: a soft 3D baby bottle, rendered with Cycles.
    python3 bottle.py icon  -> icon_fg.png  (1024², transparent, centred for an adaptive icon)
-   python3 bottle.py hero  -> hero.png     (1000², transparent, tilted bottle + moon + stars)
+   python3 bottle.py hero  -> hero.png     (tilted bottle + stars, daytime header)
+   python3 bottle.py night -> hero-night.png (bottle + crescent moon, night header)
+   python3 bottle.py empty -> empty.png    (bottle lying down, "nothing logged yet")
+   python3 bottle.py scale -> scale.png    (baby scale, Weight tab header)
 """
 import bpy, bmesh, math, sys
 from mathutils import Vector
 
-MODE = sys.argv[-1] if sys.argv[-1] in ('icon', 'hero') else 'icon'
+MODES = ('icon', 'hero', 'night', 'empty', 'scale')
+MODE = sys.argv[-1] if sys.argv[-1] in MODES else 'icon'
 try:
     bpy.ops.preferences.addon_enable(module='cycles')
 except Exception:
@@ -110,14 +114,90 @@ h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(heart_ma
 for o in (body, milk, collar, teat):
     o.parent = root
 
-# ── extras for the hero picture ───────────────────────────────────────────
+def crescent(name, R=0.5, r=0.42, d=0.26, depth=0.16, n=90):
+    """Flat crescent in the XZ plane (facing -Y), opening to the right, thick and rounded."""
+    x = (R * R - r * r + d * d) / (2 * d); zt = math.sqrt(R * R - x * x)
+    ao = math.atan2(zt, x)                 # outer circle: top intersection angle
+    ai = math.atan2(zt, x - d)             # inner circle: top intersection angle
+    outer = [(R * math.cos(ao + (2 * math.pi - 2 * ao) * t / n), R * math.sin(ao + (2 * math.pi - 2 * ao) * t / n)) for t in range(n + 1)]
+    inner = [(d + r * math.cos(-ai + (2 * ai - 2 * math.pi) * t / n), r * math.sin(-ai + (2 * ai - 2 * math.pi) * t / n)) for t in range(1, n)]
+    poly = outer + inner
+    mesh = bpy.data.meshes.new(name); bm = bmesh.new()
+    f = bm.faces.new([bm.verts.new((px, 0, pz)) for px, pz in poly])
+    ext = bmesh.ops.extrude_face_region(bm, geom=[f])
+    for v in [e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)]:
+        v.co.y += depth
+    bmesh.ops.translate(bm, verts=bm.verts, vec=(0, -depth / 2, 0))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh); bm.free()
+    o = bpy.data.objects.new(name, mesh); bpy.context.collection.objects.link(o)
+    smooth(o, bevel=0.04, subsurf=0)
+    return o
+
+
+def text(body, loc, size, mat, rot=(math.radians(90), 0, 0), extrude=0.03):
+    bpy.ops.object.text_add(location=loc, rotation=rot)
+    t = bpy.context.object; t.data.body = body; t.data.size = size; t.data.extrude = extrude
+    t.data.bevel_depth = 0.008; t.data.align_x = 'CENTER'; t.data.align_y = 'CENTER'
+    t.data.materials.append(mat)
+    return t
+
+
+star = material('Star', '#eea04e', rough=0.3, emission='#f2a650', emission_strength=0.35)
+def stars(spots):
+    for (x, z, s) in spots:
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=s, subdivisions=1, location=(x, 0.3, z))
+        st = bpy.context.object; st.data.materials.append(star); st.rotation_euler = (0.4, 0.6, 0.2)
+
+# ── extras per picture ────────────────────────────────────────────────────
+if MODE == 'night':
+    root.rotation_euler = (0, math.radians(8), math.radians(-18))
+    root.location = (0.35, 0, -0.05)
+    moon = crescent('Moon')
+    moon.data.materials.append(material('Moon', '#f0b04e', rough=0.35, coat=0.4, emission='#f3b457', emission_strength=0.25))
+    moon.location = (-0.78, 0.35, 1.3); moon.rotation_euler = (0, math.radians(-30), 0)
+    stars(((-1.15, 0.55, 0.05), (0.9, 1.75, 0.055), (1.1, 0.75, 0.04), (-0.35, 1.95, 0.035)))
+if MODE == 'empty':
+    root.rotation_euler = (0, math.radians(-84), math.radians(-14))
+    root.location = (0.0, 0, -0.3)
+    zmat = material('Z', ACCENT, rough=0.35, coat=0.3)
+    text('z', (0.75, 0.0, 0.55), 0.38, zmat); text('z', (1.05, 0.0, 0.95), 0.28, zmat); text('z', (1.25, 0.0, 1.25), 0.2, zmat)
+if MODE == 'scale':
+    for o in list(root.children_recursive) + [root]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    cream = material('Cream', '#fffaf3', rough=0.35, coat=0.5)
+    tray_m = material('Tray', '#f0b48a', rough=0.3, coat=0.5, sss=0.1)
+    # base: soft rounded block
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.0))
+    base = bpy.context.object; base.scale = (1.9, 1.15, 0.42); base.data.materials.append(cream)
+    smooth(base, bevel=0.35, subsurf=2)
+    # display window + digits on the front face
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.585, 0.0))
+    disp = bpy.context.object; disp.scale = (0.78, 0.04, 0.22)
+    disp.data.materials.append(material('Display', '#3b2f28', rough=0.15, coat=0.8)); smooth(disp, bevel=0.4, subsurf=1)
+    digits = text('5.2', (0, -0.62, 0.0), 0.2, material('Digits', '#ffb36b', rough=0.5, emission='#ff9a4a', emission_strength=3.0), extrude=0.005)
+    # little feet
+    for x in (-0.75, 0.75):
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.08, location=(x, -0.3, -0.24))
+        ft = bpy.context.object; ft.data.materials.append(material('Foot', ACCENT_DARK, rough=0.4)); smooth(ft, bevel=0.3, subsurf=1)
+    # curved tray (a shallow dish, stretched into an oval)
+    tray = lathe('Tray', [(0.0, 0.27), (0.55, 0.30), (0.78, 0.38), (0.9, 0.52), (0.93, 0.6), (0.9, 0.62),
+                          (0.84, 0.55), (0.74, 0.44), (0.55, 0.36), (0.0, 0.33)])
+    tray.scale = (1.25, 0.72, 1); tray.data.materials.append(tray_m); smooth(tray, subsurf=2)
+    # stem between base and tray
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.18, depth=0.12, location=(0, 0, 0.24))
+    stem = bpy.context.object; stem.data.materials.append(cream); smooth(stem, bevel=0.3, subsurf=1)
+    # heart on the tray rim
+    hm = material('Heart2', ACCENT, rough=0.3, coat=0.3)
+    for dx in (-0.045, 0.045):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.06, location=(0.62 + dx, -0.62, 0.53))
+        h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, subsurf=0)
+    bpy.ops.mesh.primitive_cube_add(size=0.1, location=(0.62, -0.62, 0.485), rotation=(0, math.radians(45), 0))
+    h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, bevel=0.2, subsurf=1)
 if MODE == 'hero':
     root.rotation_euler = (0, math.radians(-9), math.radians(-20))
     root.location = (0.05, 0, 0)
-    star = material('Star', '#eea04e', rough=0.3, emission='#f2a650', emission_strength=0.35)
-    for (x, z, s) in ((-0.95, 1.35, 0.075), (-1.15, 0.45, 0.05), (0.95, 1.6, 0.06), (1.05, 0.55, 0.045)):
-        bpy.ops.mesh.primitive_ico_sphere_add(radius=s, subdivisions=1, location=(x, 0.3, z))
-        st = bpy.context.object; st.data.materials.append(star); st.rotation_euler = (0.4, 0.6, 0.2)
+    stars(((-0.95, 1.35, 0.075), (-1.15, 0.45, 0.05), (0.95, 1.6, 0.06), (1.05, 0.55, 0.045)))
 
 # soft contact shadow on an invisible floor
 # (no floor: a shadow catcher shows as a grey patch on light backgrounds)
@@ -139,8 +219,10 @@ world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.55
 cam_data = bpy.data.cameras.new('Cam'); cam = bpy.data.objects.new('Cam', cam_data); bpy.context.collection.objects.link(cam)
 scene.camera = cam
 cam_data.lens = 85
-target = Vector((0, 0, 0.47 if MODE == 'icon' else 0.55))
-cam.location = Vector((0.0, -11.9, 2.5)) if MODE == 'icon' else Vector((0.0, -11.2, 2.2))
+CAM = {'icon': ((0, -11.9, 2.5), 0.47), 'hero': ((0, -11.2, 2.2), 0.55), 'night': ((0, -11.6, 2.2), 0.7),
+       'empty': ((0, -11.6, 3.2), 0.3), 'scale': ((0, -7.6, 3.4), 0.18)}
+loc, tz = CAM[MODE]
+target = Vector((0, 0, tz)); cam.location = Vector(loc)
 cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
 
 # ── render ────────────────────────────────────────────────────────────────
@@ -153,6 +235,6 @@ scene.view_settings.view_transform = 'Standard'
 scene.render.resolution_x = scene.render.resolution_y = 512 if MODE == 'icon' else 480
 scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGBA'
-scene.render.filepath = f'/home/claude/art/{"icon_fg" if MODE == "icon" else "hero"}.png'
+scene.render.filepath = '/home/claude/art/' + {'icon': 'icon_fg', 'hero': 'hero', 'night': 'hero-night', 'empty': 'empty', 'scale': 'scale'}[MODE] + '.png'
 bpy.ops.render.render(write_still=True)
 print('saved', scene.render.filepath)
