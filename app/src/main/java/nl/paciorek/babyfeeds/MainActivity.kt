@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private var sessionAt = 0L
     private var loadedConfig = ""      // reload when settings change
     private var loading = false
+    private var showingMessage = false // the "Connecting…" / error card is on screen
 
     // Ingress sessions expire without a heartbeat; the HA frontend pings every minute too.
     private val keepAlive = object : Runnable {
@@ -73,7 +74,7 @@ class MainActivity : Activity() {
         }
         val config = configKey()
         val stale = prefs.mode == "ha" && System.currentTimeMillis() - sessionAt > 5 * 60_000
-        if (config != loadedConfig) load()
+        if (config != loadedConfig || (showingMessage && !loading)) load()
         else if (stale) refreshSession()
         main.removeCallbacks(keepAlive)
         main.postDelayed(keepAlive, 60_000)
@@ -86,9 +87,12 @@ class MainActivity : Activity() {
         main.removeCallbacks(keepAlive)
     }
 
+    /** Back closes an open edit sheet; otherwise it leaves the app (like the home button). */
     @Deprecated("Back navigation inside the app")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+        val js = "(function(){var s=document.getElementById('sheet');if(s&&s.classList.contains('on')){" +
+            "s.classList.remove('on');var c=document.getElementById('scrim');if(c)c.classList.remove('on');return true}return false})()"
+        web.evaluateJavascript(js) { handled -> if (handled != "true") moveTaskToBack(true) }
     }
 
     private fun configKey() = listOf(prefs.mode, prefs.haUrl, prefs.haToken, prefs.directUrl, prefs.appKey, prefs.name).joinToString("|")
@@ -165,6 +169,7 @@ class MainActivity : Activity() {
               ${if (detail != null) "<p>${esc(detail)}</p><button onclick=\"BabyApp.reload()\">Try again</button><button class=\"g\" onclick=\"BabyApp.openSettings()\">Settings</button>" else ""}
             </div></body></html>
         """.trimIndent()
+        showingMessage = true
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
 
@@ -188,6 +193,10 @@ class MainActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             view.visibility = View.VISIBLE
+            if (url.startsWith("http")) { // the real Baby Feeds page, not the status card
+                showingMessage = false
+                view.clearHistory()
+            }
         }
     }
 
