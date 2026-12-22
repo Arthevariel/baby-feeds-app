@@ -49,4 +49,6 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     // Background check for feed reminders (survives reboots, respects battery saving)
     implementation("androidx.work:work-runtime:2.9.1")
+    // Pull down to refresh
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 }

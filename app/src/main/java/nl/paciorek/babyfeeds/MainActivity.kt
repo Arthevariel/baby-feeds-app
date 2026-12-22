@@ -17,11 +17,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
+    private lateinit var swipe: SwipeRefreshLayout
     private lateinit var prefs: Prefs
     private lateinit var updater: Updater
     private val main = Handler(Looper.getMainLooper())
@@ -63,7 +65,14 @@ class MainActivity : Activity() {
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
-        setContentView(web)
+        // Pull the page down (when it's scrolled to the top) to reload the newest version from the add-on.
+        swipe = SwipeRefreshLayout(this).apply {
+            addView(web)
+            setColorSchemeColors(Color.parseColor("#d9713c"))
+            setOnChildScrollUpCallback { _, _ -> web.scrollY > 0 }
+            setOnRefreshListener { pullRefresh() }
+        }
+        setContentView(swipe)
 
         // Feed reminders: start the background check, and ask once for permission to show notifications.
         if (prefs.isConfigured) ReminderWorker.schedule(this)
@@ -136,8 +145,26 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 main.post {
                     loading = false
+                    swipe.isRefreshing = false
                     showMessage("Can't connect", e.message ?: "Check your internet connection and the settings.")
                 }
+            }
+        }
+    }
+
+    /** Pull-to-refresh: fresh copy of the page and pictures, with a working session. */
+    private fun pullRefresh() {
+        web.clearCache(true)
+        if (showingMessage || prefs.mode != "ha") {
+            if (showingMessage) { session = null; loadedConfig = ""; load() } else web.reload()
+            return
+        }
+        thread {
+            val ha = HaSession(prefs.haUrl, prefs.haToken)
+            val ok = session?.let { ha.validate(it) } == true
+            main.post {
+                if (ok) { sessionAt = System.currentTimeMillis(); web.reload() }
+                else { session = null; loadedConfig = ""; load() }
             }
         }
     }
@@ -202,6 +229,7 @@ class MainActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             view.visibility = View.VISIBLE
+            swipe.isRefreshing = false
             if (url.startsWith("http")) { // the real Baby Feeds page, not the status card
                 showingMessage = false
                 view.clearHistory()
