@@ -46,6 +46,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("remindersOn", true)
         set(v) = p.edit().putBoolean("remindersOn", v).apply()
 
+    /** Vibrate for reminders even when the phone is on mute. */
+    var buzzWhenMuted: Boolean
+        get() = p.getBoolean("buzzWhenMuted", false)
+        set(v) = p.edit().putBoolean("buzzWhenMuted", v).apply()
+
     /** Background bookkeeping for reminders. */
     var lastFeedReminder: String
         get() = p.getString("lastFeedReminder", "") ?: ""

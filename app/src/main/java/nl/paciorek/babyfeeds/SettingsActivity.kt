@@ -85,6 +85,25 @@ class SettingsActivity : Activity() {
         root.addView(remind, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(18) })
         root.addView(note("When to remind (hours, quiet night time) is set in Baby Feeds → Settings tab, the same for both phones."))
 
+        val buzz = CheckBox(this).apply {
+            text = "Vibrate even when this phone is on mute"; isChecked = prefs.buzzWhenMuted; textSize = 16f
+            setOnCheckedChangeListener { _, on -> prefs.buzzWhenMuted = on }
+        }
+        root.addView(buzz)
+        val test = Button(this).apply {
+            text = "Send a test reminder"; isAllCaps = false
+            setOnClickListener {
+                if (ReminderWorker.allowed(this@SettingsActivity)) ReminderWorker.test(this@SettingsActivity)
+                else {
+                    // Switched off or silenced in Android: open the app's notification settings.
+                    android.widget.Toast.makeText(this@SettingsActivity, "Notifications are off or silent for Baby Feeds. Allow them here.", android.widget.Toast.LENGTH_LONG).show()
+                    startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+            }
+        }
+        root.addView(test, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(48)).apply { topMargin = px(8) })
+
         val save = Button(this).apply {
             text = "Save and connect"
             setTextColor(Color.WHITE)
