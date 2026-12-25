@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+      - run: gradle testDebugUnitTest assembleDebug lintVitalRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -28,3 +28,8 @@ jobs:
           path: |
             app/build/widget
             app/build/reports/tests
+      - name: Temporary, results in the log
+        run: |
+          grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/*.xml
+          grep -ho '<testcase name="[^"]*"' app/build/test-results/testDebugUnitTest/*.xml
+          for f in app/build/widget/*.png; do echo "IMG $f $(base64 -w0 $f)"; done
