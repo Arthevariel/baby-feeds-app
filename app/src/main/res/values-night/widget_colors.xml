@@ -1,0 +1,8 @@
+<resources>
+    <color name="widget_card">#211c17</color>
+    <color name="widget_ink">#f1e9df</color>
+    <color name="widget_muted">#a2968a</color>
+    <color name="widget_accent">#ea8a55</color>
+    <color name="widget_accent_ink">#1b140e</color>
+    <color name="widget_soft">#3a2a1f</color>
+</resources>

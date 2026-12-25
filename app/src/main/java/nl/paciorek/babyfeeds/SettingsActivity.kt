@@ -81,9 +81,9 @@ class SettingsActivity : Activity() {
         val name = field(prefs.name, "e.g. Adam").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
         root.addView(name)
 
-        val remind = CheckBox(this).apply { text = "Feed & vitamin reminders on this phone"; isChecked = prefs.remindersOn; textSize = 16f }
+        val remind = CheckBox(this).apply { text = "Reminders and summaries on this phone"; isChecked = prefs.remindersOn; textSize = 16f }
         root.addView(remind, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(18) })
-        root.addView(note("When to remind (hours, quiet night time) is set in Baby Feeds → Settings tab, the same for both phones."))
+        root.addView(note("When they come (hours, quiet night time, summaries) is set in Baby Feeds → Settings tab, the same for both phones."))
 
         val buzz = CheckBox(this).apply {
             text = "Vibrate even when this phone is on mute"; isChecked = prefs.buzzWhenMuted; textSize = 16f
