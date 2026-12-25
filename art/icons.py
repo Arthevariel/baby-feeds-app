@@ -1,12 +1,12 @@
 """Baby Feeds small 3D icons, same look as bottle.py (soft plastic, warm light), rendered with Cycles.
-   python3 icons.py <name>   name: dropper | tablet | capsule | chart | gear | all
-   Output: /home/claude/art/icons/<name>.png (transparent, 320 px, auto-framed).
+   python3 icons.py <name>   name: dropper | tablet | capsule | chart | gear | report | all
+   Output: /home/claude/art/icons/<name>.png (transparent, 320 px, auto-framed); set ART_OUT for another folder.
 """
 import bpy, bmesh, math, sys, os
 from mathutils import Vector
 
-NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin', 'bell', 'heart', 'link', 'medal', 'jar')
-OUT = '/home/claude/art/icons'
+NAMES = ('dropper', 'tablet', 'capsule', 'chart', 'gear', 'cake', 'tin', 'bell', 'heart', 'link', 'medal', 'jar', 'report')
+OUT = os.environ.get('ART_OUT', '/home/claude/art/icons')
 try:
     bpy.ops.preferences.addon_enable(module='cycles')
 except Exception:
@@ -241,6 +241,21 @@ def build(name):
         bpy.ops.mesh.primitive_cube_add(size=0.1, location=(0, -0.62, -0.175), rotation=(0, math.radians(45), 0))
         h = bpy.context.object; h.scale = (1, 0.35, 1); h.data.materials.append(hm); smooth(h, bevel=0.2, subsurf=1); h.parent = root
         root.rotation_euler = (0, 0, math.radians(-14))
+    elif name == 'report':
+        # clipboard with a page: a little bar chart, two text lines and an orange clip
+        def slab(loc, scale, mat, bevel):
+            return cube(loc, scale, mat, bevel=bevel, parent=root)
+        slab((0, 0, 0), (1.6, 0.18, 2.05), material('Board', BLUE, rough=0.3, coat=0.6), 0.09)
+        slab((0, -0.12, -0.08), (1.32, 0.08, 1.7), material('Page', CREAM, rough=0.45, coat=0.2), 0.04)
+        clip = material('Clip', ACCENT, rough=0.28, coat=0.7)
+        slab((0, -0.17, 0.92), (0.78, 0.22, 0.3), clip, 0.1)
+        slab((0, -0.17, 1.1), (0.34, 0.2, 0.24), clip, 0.1)
+        for i, (h, col) in enumerate(((0.3, PEACH), (0.48, GOLD), (0.7, ACCENT))):
+            slab((-0.36 + i * 0.36, -0.22, -0.12 + h / 2), (0.24, 0.16, h), material(f'RBar{i}', col, rough=0.3, coat=0.5), 0.05)
+        ink = material('Ink', '#cdbfae', rough=0.5)
+        slab((0, -0.17, -0.38), (0.98, 0.08, 0.11), ink, 0.04)
+        slab((-0.16, -0.17, -0.62), (0.66, 0.08, 0.11), ink, 0.04)
+        root.rotation_euler = (math.radians(-6), 0, math.radians(-22))
     return root
 
 

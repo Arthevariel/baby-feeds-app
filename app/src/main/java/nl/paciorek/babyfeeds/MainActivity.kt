@@ -33,6 +33,8 @@ class MainActivity : Activity() {
     private var loadedConfig = ""      // reload when settings change
     private var loading = false
     private var showingMessage = false // the "Connecting…" / error card is on screen
+    private var target: String? = null // screen a notification or the widget asked for
+    private var targetAt = 0L
 
     // Ingress sessions expire without a heartbeat; the HA frontend pings every minute too.
     private val keepAlive = object : Runnable {
@@ -73,6 +75,8 @@ class MainActivity : Activity() {
             setOnRefreshListener { pullRefresh() }
         }
         setContentView(swipe)
+        // Not when Android rebuilds the app or it's reopened from the recent apps: that tap was handled long ago.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) readTarget(intent)
 
         // Feed reminders: start the background check, and ask once for permission to show notifications.
         if (prefs.isConfigured) ReminderWorker.schedule(this)
@@ -94,10 +98,32 @@ class MainActivity : Activity() {
         if (config != loadedConfig) ReminderWorker.schedule(this)
         if (config != loadedConfig || (showingMessage && !loading)) load()
         else if (stale) refreshSession()
+        else openTarget()
         main.removeCallbacks(keepAlive)
         main.postDelayed(keepAlive, 60_000)
         updater.resumePendingInstall()
         updater.checkIfDue()
+    }
+
+    override fun onNewIntent(intent: Intent) { // onResume follows and opens it
+        super.onNewIntent(intent)
+        readTarget(intent)
+    }
+
+    private fun readTarget(intent: Intent) {
+        // Only plain names: other apps can start this screen too, and this ends up in the page.
+        target = intent.getStringExtra(OPEN)?.takeIf { TARGET.matches(it) } ?: return
+        targetAt = System.currentTimeMillis()
+    }
+
+    /** Tell the page which screen to show; if it isn't there yet, this runs again when it has loaded. */
+    private fun openTarget() {
+        val t = target ?: return
+        if (System.currentTimeMillis() - targetAt > 2 * 60_000) { target = null; return } // took too long, would only surprise
+        if (loading || showingMessage) return
+        web.evaluateJavascript("(function(){if(!window.babyOpen)return false;window.babyOpen('$t');return true})()") { done ->
+            if (done == "true" && target == t) target = null
+        }
     }
 
     override fun onPause() {
@@ -174,10 +200,10 @@ class MainActivity : Activity() {
         thread {
             val ha = HaSession(prefs.haUrl, prefs.haToken)
             val s = session
-            if (s != null && ha.validate(s)) { sessionAt = System.currentTimeMillis(); return@thread }
+            if (s != null && ha.validate(s)) { main.post { sessionAt = System.currentTimeMillis(); openTarget() }; return@thread }
             try {
                 val fresh = ha.createSession()
-                main.post { session = fresh; sessionAt = System.currentTimeMillis(); setIngressCookie(fresh) }
+                main.post { session = fresh; sessionAt = System.currentTimeMillis(); setIngressCookie(fresh); openTarget() }
             } catch (e: Exception) {
                 main.post { session = null; load() }
             }
@@ -234,6 +260,7 @@ class MainActivity : Activity() {
             if (url.startsWith("http")) { // the real Baby Feeds page, not the status card
                 showingMessage = false
                 view.clearHistory()
+                openTarget()
             }
         }
     }
@@ -245,6 +272,17 @@ class MainActivity : Activity() {
         @JavascriptInterface fun isApp(): Boolean = true
         @JavascriptInterface fun checkForUpdate() { main.post { updater.check(manual = true) } }
         @JavascriptInterface fun version(): String = "1.0." + BuildConfig.VERSION_CODE
+        /** New data for the home screen widget, sent each time the page loads or something is logged. */
+        @JavascriptInterface fun widget(json: String) { BabyWidget.update(applicationContext, json) }
+        @JavascriptInterface fun addWidget() {
+            main.post {
+                val manager = android.appwidget.AppWidgetManager.getInstance(this@MainActivity)
+                val asked = manager.isRequestPinAppWidgetSupported &&
+                    manager.requestPinAppWidget(android.content.ComponentName(this@MainActivity, BabyWidget::class.java), null, null)
+                if (!asked) android.widget.Toast.makeText(this@MainActivity,
+                    "Hold an empty spot on your home screen, tap Widgets and choose Baby Feeds.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         /** Share a picture made by the page (base64 PNG), e.g. the month-birthday card. */
         @JavascriptInterface fun shareImage(base64: String, fileName: String) {
             thread {
@@ -262,5 +300,16 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    companion object {
+        private const val OPEN = "open"
+        private val TARGET = Regex("[a-z]+(:[a-z]+(:\\d{4}-\\d{2}-\\d{2})?)?")
+
+        /** Opens the app on a screen: "today", "feed", "solid", "reports:day" or "reports:week" (these two may end in a date). */
+        fun openIntent(ctx: android.content.Context, target: String): Intent = Intent(ctx, MainActivity::class.java)
+            .setAction("open.$target") // makes each target its own PendingIntent
+            .putExtra(OPEN, target)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">Baby Feeds</string>
     <string name="settings_title">Connection</string>
+    <string name="widget_description">Last feed, the next one, and quick buttons</string>
+    <string name="widget_empty">No feeds yet</string>
+    <string name="widget_feed">+ Feed</string>
+    <string name="widget_solid">Log solids</string>
 </resources>

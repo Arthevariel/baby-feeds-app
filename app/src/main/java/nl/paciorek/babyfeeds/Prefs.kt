@@ -58,6 +58,18 @@ class Prefs(context: Context) {
     var medReminders: Set<String>
         get() = p.getStringSet("medReminders", emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet("medReminders", v).apply()
+    /** Keys of notes (summaries, WhatsApp offline) already shown on this phone, newest last. */
+    var shownNotes: List<String>
+        get() = (p.getString("shownNotes", "") ?: "").split('\n').filter { it.isNotEmpty() }
+        set(v) = p.edit().putString("shownNotes", v.takeLast(30).joinToString("\n")).apply()
+    /** When the next summary is ready (0 = never), as told by the add-on. */
+    var nextSummaryAt: Long
+        get() = p.getLong("nextSummaryAt", 0)
+        set(v) = p.edit().putLong("nextSummaryAt", v).apply()
+    /** What the home screen widget shows (JSON from the add-on). */
+    var widgetData: String
+        get() = p.getString("widgetData", "{}") ?: "{}"
+        set(v) = p.edit().putString("widgetData", v).apply()
     var bgSession: String
         get() = p.getString("bgSession", "") ?: ""
         set(v) = p.edit().putString("bgSession", v).apply()
