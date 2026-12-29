@@ -1,8 +1,9 @@
 """Starts the app on an emulator against mock-ha.js: measures how long a cold start takes and checks what happens when
-things go wrong. Usage: run.py <apk> [--old]   (--old: with an add-on from before the fast start, times only)"""
+things go wrong. Usage: run.py <apk> [--old]   
+--old: with an add-on from before 1.14 (times only), --times: times only"""
 import json, re, ssl, statistics, subprocess, sys, time, urllib.request
 
-APK, OLD = sys.argv[1], '--old' in sys.argv
+APK, OLD, ONLY_TIMES = sys.argv[1], '--old' in sys.argv, '--times' in sys.argv
 PKG = 'nl.paciorek.babyfeeds'
 tls = ssl._create_unverified_context()  # our own pretend server on this machine
 
@@ -55,7 +56,11 @@ def times(label, runs=7, **before):
     print(f'TIMES {label}: screen {statistics.median(a):.0f} ms, newest feeds {statistics.median(b):.0f} ms   (all: {a} / {b})')
     print('      asked:', asked, flush=True)
 
-adb('install', '-r', APK)
+adb('uninstall', PKG, check=False)
+adb('install', APK)
+# On a slow machine Android's own home screen can stop responding, and its message would cover the app and catch the taps.
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
+adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS', check=False)
 adb('shell', 'pm', 'clear', PKG)
 adb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS', check=False)
 def prefs(token='test-token'):
@@ -68,10 +73,11 @@ ctl(old='1' if OLD else '', version=1, path='first', token='test-token', kill=1)
 
 start(); wait('fresh', 90); time.sleep(12)  # the first start ever, while the emulator is still busy booting, then time to store the page
 if OLD:
-    times('add-on before 1.14, cold start'); sys.exit()
+    times(('current release' if 'before/' in APK else 'this version') + ', add-on before 1.14, cold start'); sys.exit()
 
 times('new, opened again within 10 minutes')
 times('new, last session gone', kill=1)
+if ONLY_TIMES: sys.exit()
 
 start(); ls = wait('fresh'); asked = ctl()
 check(not any(x.startswith('login') for x in asked), 'a recent session is used without logging in', asked)

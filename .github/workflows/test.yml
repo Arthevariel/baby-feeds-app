@@ -34,9 +34,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        addon: [new, old] # old: before 1.14, which can't start from the phone's copy
+        part: [checks, times] # times: the current release and this version, one after the other on the same machine
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.part == 'times'
+        with: { ref: main, path: before }
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -48,6 +51,10 @@ jobs:
         run: |
           bash startup-test/prepare.sh app /tmp/certs
           gradle assembleDebug --no-daemon
+          if [ -d before ]; then
+            bash startup-test/prepare.sh before/app /tmp/certs
+            (cd before && gradle assembleDebug --no-daemon)
+          fi
       - name: Pretend Home Assistant, 100 ms away
         run: |
           npm install --prefix /tmp/mock ws
@@ -68,4 +75,4 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: python3 startup-test/run.py app/build/outputs/apk/debug/app-debug.apk ${{ matrix.addon == 'old' && '--old' || '' }}
+          script: bash startup-test/${{ matrix.part }}.sh
