@@ -71,9 +71,11 @@ class PageStore(ctx: Context) {
     }
 
     /** Delete files that neither the stored version nor the one on screen uses. */
-    fun tidy(onScreen: Copy?) = synchronized(filesLock) {
-        val keep = (copy() ?: return).files.values + (onScreen?.files?.values ?: emptyList())
-        filesDir.listFiles()?.forEach { if (it.name !in keep) it.delete() }
+    fun tidy(onScreen: Copy?) {
+        synchronized(filesLock) {
+            val keep = (copy() ?: return).files.values + (onScreen?.files?.values ?: emptyList())
+            filesDir.listFiles()?.forEach { if (it.name !in keep) it.delete() }
+        }
     }
 
     /** The page's own copy of what it last showed (JSON text). */

@@ -31,9 +31,14 @@ jobs:
 
   startup:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [new, old]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
+        if: matrix.version == 'old'
         with: { ref: main, path: before }
       - uses: actions/setup-java@v4
         with:
@@ -42,12 +47,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Build both with a throw-away test certificate
+      - name: Build with a throw-away test certificate
         run: |
-          bash startup-test/prepare.sh app /tmp/certs
-          bash startup-test/prepare.sh before/app /tmp/certs
+          cd ${{ matrix.version == 'old' && 'before' || '.' }}
+          bash "$GITHUB_WORKSPACE/startup-test/prepare.sh" app /tmp/certs
           gradle assembleDebug --no-daemon
-          (cd before && gradle assembleDebug --no-daemon)
       - name: Pretend Home Assistant, 100 ms away
         run: |
           npm install --prefix /tmp/mock ws
@@ -68,7 +72,4 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: |
-            python3 startup-test/run.py before/app/build/outputs/apk/debug/app-debug.apk --old
-            adb uninstall nl.paciorek.babyfeeds
-            python3 startup-test/run.py app/build/outputs/apk/debug/app-debug.apk
+          script: python3 startup-test/run.py ${{ matrix.version == 'old' && 'before/' || '' }}app/build/outputs/apk/debug/app-debug.apk ${{ matrix.version == 'old' && '--old' || '' }}
