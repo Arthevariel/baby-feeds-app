@@ -16,7 +16,10 @@ import java.util.concurrent.TimeUnit
  */
 class HaSession(private val baseUrl: String, private val token: String) {
 
-    class HaError(message: String) : Exception(message)
+    open class HaError(message: String) : Exception(message)
+
+    /** The token doesn't work (any more). */
+    class Refused(message: String) : HaError(message)
 
     private val wsUrl: String = baseUrl
         .replaceFirst(Regex("^https://", RegexOption.IGNORE_CASE), "wss://")
@@ -44,6 +47,7 @@ class HaSession(private val baseUrl: String, private val token: String) {
         val done = CountDownLatch(1)
         var result: JSONObject? = null
         var failure: String? = null
+        var refused = false
 
         val listener = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -51,6 +55,7 @@ class HaSession(private val baseUrl: String, private val token: String) {
                 when (msg.optString("type")) {
                     "auth_required" -> webSocket.send(JSONObject().put("type", "auth").put("access_token", token).toString())
                     "auth_invalid" -> {
+                        refused = true
                         failure = "Home Assistant refused the token. Create a new long-lived token in your Home Assistant profile."
                         webSocket.close(1000, null); done.countDown()
                     }
@@ -89,7 +94,7 @@ class HaSession(private val baseUrl: String, private val token: String) {
             ws.cancel()
             throw HaError("Home Assistant didn't answer in time.")
         }
-        failure?.let { if (it == UNKNOWN) throw UnknownCommand() else throw HaError(it) }
+        failure?.let { if (it == UNKNOWN) throw UnknownCommand() else if (refused) throw Refused(it) else throw HaError(it) }
         return result ?: JSONObject()
     }
 

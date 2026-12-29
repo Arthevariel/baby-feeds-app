@@ -28,3 +28,47 @@ jobs:
           path: |
             app/build/widget
             app/build/reports/tests
+
+  startup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: main, path: before }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build both with a throw-away test certificate
+        run: |
+          bash startup-test/prepare.sh app /tmp/certs
+          bash startup-test/prepare.sh before/app /tmp/certs
+          gradle assembleDebug --no-daemon
+          (cd before && gradle assembleDebug --no-daemon)
+      - name: Pretend Home Assistant, 100 ms away
+        run: |
+          npm install --prefix /tmp/mock ws
+          cp startup-test/mock-ha.js /tmp/mock/
+          nohup node /tmp/mock/mock-ha.js 8443 /tmp/certs > /tmp/mock.log 2>&1 &
+          sudo tc qdisc add dev lo root handle 1: prio
+          sudo tc qdisc add dev lo parent 1:3 handle 30: netem delay 50ms
+          sudo tc filter add dev lo protocol ip parent 1:0 prio 1 u32 match ip dport 8443 0xffff flowid 1:3
+          sudo tc filter add dev lo protocol ip parent 1:0 prio 1 u32 match ip sport 8443 0xffff flowid 1:3
+          sleep 2; cat /tmp/mock.log
+          curl -sk -o /dev/null -w 'connect %{time_connect} tls %{time_appconnect} total %{time_total}\n' https://127.0.0.1:8443/ctl
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            python3 startup-test/run.py before/app/build/outputs/apk/debug/app-debug.apk --old
+            adb uninstall nl.paciorek.babyfeeds
+            python3 startup-test/run.py app/build/outputs/apk/debug/app-debug.apk
