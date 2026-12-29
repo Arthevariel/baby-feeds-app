@@ -27,7 +27,9 @@ def wait(what, secs=40):
         for t, m in ls:
             if m.startswith(what): return ls
         time.sleep(.5)
-    print(adb('logcat', '-d', '-t', '150'))
+    pid = adb('shell', 'pidof', PKG, check=False).strip()
+    print('asked:', ctl(), '\npid:', pid, '\nwindow:', *[l.strip() for l in adb('shell', 'dumpsys', 'window').splitlines() if 'mCurrentFocus' in l])
+    print('\n'.join([l for l in adb('logcat', '-d').splitlines() if PKG in l or 'ANR' in l or (pid and f' {pid} ' in l)][-150:]))
     raise SystemExit(f'FAILED: no "{what}" within {secs} s, saw {[m for _, m in lines()]}')
 
 def start(stop=True):
@@ -64,7 +66,7 @@ def prefs(token='test-token'):
 prefs()
 ctl(old='1' if OLD else '', version=1, path='first', token='test-token', kill=1)
 
-start(); wait('fresh'); time.sleep(12)  # the first start ever, then time to store the page
+start(); wait('fresh', 90); time.sleep(12)  # the first start ever, while the emulator is still busy booting, then time to store the page
 if OLD:
     times('add-on before 1.14, cold start'); sys.exit()
 
