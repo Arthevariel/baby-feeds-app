@@ -14,6 +14,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -28,10 +29,16 @@ class MainActivity : Activity() {
     private lateinit var updater: Updater
     private val main = Handler(Looper.getMainLooper())
 
+    private lateinit var store: PageStore
+    @Volatile private var onScreen: PageStore.Copy? = null // the stored version the page comes from; null = straight from the add-on
+    @Volatile private var link = "connecting"              // what the page is told: "connecting", "online" or "failed"
     private var session: String? = null
     private var sessionAt = 0L
-    private var loadedConfig = ""      // reload when settings change
-    private var loading = false
+    @Volatile private var loadedConfig = "" // reload when settings change
+    private var pageBase = ""          // add-on address the page was loaded from
+    private var loading = false        // connecting right now
+    private var pulling = false        // pulled down: reload the page with the newest version
+    private var resumed = false
     private var showingMessage = false // the "Connecting…" / error card is on screen
     private var target: String? = null // screen a notification or the widget asked for
     private var targetAt = 0L
@@ -43,17 +50,24 @@ class MainActivity : Activity() {
             if (prefs.mode == "ha" && s != null) {
                 thread {
                     val ok = HaSession(prefs.haUrl, prefs.haToken).validate(s)
-                    if (ok) sessionAt = System.currentTimeMillis() else main.post { session = null; load() }
+                    main.post {
+                        if (s != session) return@post // replaced in the meantime
+                        if (ok) { sessionAt = System.currentTimeMillis(); store.keepSession(s) }
+                        else if (resumed) { store.dropSession(); connect() }
+                    }
                 }
             }
             main.postDelayed(this, 60_000)
         }
     }
 
+    private val retry = Runnable { if (resumed && link == "failed") connect() }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        store = PageStore(this)
         updater = Updater(this)
         web = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#f6f1ea"))
@@ -89,6 +103,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         if (!prefs.isConfigured) {
             startActivity(Intent(this, SettingsActivity::class.java))
             return
@@ -97,8 +112,10 @@ class MainActivity : Activity() {
         val stale = prefs.mode == "ha" && System.currentTimeMillis() - sessionAt > 5 * 60_000
         if (config != loadedConfig) ReminderWorker.schedule(this)
         if (config != loadedConfig || (showingMessage && !loading)) load()
-        else if (stale) refreshSession()
-        else openTarget()
+        else {
+            if (stale || link == "failed") connect()
+            openTarget()
+        }
         main.removeCallbacks(keepAlive)
         main.postDelayed(keepAlive, 60_000)
         updater.resumePendingInstall()
@@ -120,15 +137,19 @@ class MainActivity : Activity() {
     private fun openTarget() {
         val t = target ?: return
         if (System.currentTimeMillis() - targetAt > 2 * 60_000) { target = null; return } // took too long, would only surprise
-        if (loading || showingMessage) return
-        web.evaluateJavascript("(function(){if(!window.babyOpen)return false;window.babyOpen('$t');return true})()") { done ->
+        if (showingMessage) return
+        // A page that knows about the connection waits for it by itself; an older one is told once there is one.
+        val ready = if (loading) "window.babyOpen&&window.babyLink" else "window.babyOpen"
+        web.evaluateJavascript("(function(){if(!($ready))return false;window.babyOpen('$t');return true})()") { done ->
             if (done == "true" && target == t) target = null
         }
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         main.removeCallbacks(keepAlive)
+        main.removeCallbacks(retry)
     }
 
     /** Back steps back inside the page when it can; otherwise it leaves the app (like the home button). */
@@ -144,70 +165,130 @@ class MainActivity : Activity() {
 
     private fun nameParam() = if (prefs.name.isNotEmpty()) "name=" + Uri.encode(prefs.name) else ""
 
-    /** Load the Baby Feeds screens for the current settings. */
+    private fun pageUrl(): String {
+        val key = if (prefs.mode == "direct") "key=" + Uri.encode(prefs.appKey) else ""
+        val q = listOf(key, nameParam()).filter { it.isNotEmpty() }.joinToString("&")
+        return Connector.base(prefs) + (if (q.isNotEmpty()) "?$q" else "")
+    }
+
+    /** Show the page: [copy] from this phone, or straight from the add-on when null. */
+    private fun showPage(copy: PageStore.Copy?) {
+        onScreen = copy
+        pageBase = Connector.base(prefs)
+        if (copy != null) showingMessage = false
+        web.loadUrl(pageUrl())
+    }
+
+    /** Load the Baby Feeds screens for the current settings: the last screen at once if this phone has it, and connect behind it. */
     private fun load() {
-        if (loading) return
         loadedConfig = configKey()
-        if (prefs.mode == "direct") {
-            val q = listOf("key=" + Uri.encode(prefs.appKey), nameParam()).filter { it.isNotEmpty() }.joinToString("&")
-            web.loadUrl("${prefs.directUrl}/?$q")
-            return
-        }
+        store.openFor(listOf(prefs.mode, prefs.haUrl, prefs.haToken, prefs.directUrl, prefs.appKey).joinToString("|"))
+        session = null
+        val copy = store.copy()
+        link = "connecting"
+        if (copy != null && store.state != null) showPage(copy)
+        else { onScreen = null; showMessage(if (prefs.mode == "ha") "Connecting to Home Assistant…" else "Connecting…", null) }
+        connect()
+    }
+
+    private fun connect() {
+        main.removeCallbacks(retry)
+        setLink("connecting")
+        if (loading) return
         loading = true
-        showMessage("Connecting to Home Assistant…", null)
+        val config = loadedConfig
         thread {
-            try {
-                val ha = HaSession(prefs.haUrl, prefs.haToken)
-                ha.lookupIngressPath(Prefs.ADDON_SLUG)?.let { prefs.ingressPath = it }
-                val s = ha.createSession()
-                main.post {
-                    session = s
-                    sessionAt = System.currentTimeMillis()
-                    setIngressCookie(s)
-                    val path = prefs.ingressPath.let { if (it.endsWith("/")) it else "$it/" }
-                    val q = nameParam()
-                    web.loadUrl(prefs.haUrl + path + (if (q.isNotEmpty()) "?$q" else ""))
-                    loading = false
-                }
-            } catch (e: Exception) {
-                main.post {
-                    loading = false
-                    swipe.isRefreshing = false
-                    showMessage("Can't connect", e.message ?: "Check your internet connection and the settings.")
+            val connector = Connector(prefs, store)
+            val result = try { connector.connect() } catch (e: Exception) { e }
+            main.post {
+                loading = false
+                when {
+                    isDestroyed -> {}
+                    config != loadedConfig -> connect() // settings changed meanwhile
+                    result is Connector.Result -> connected(connector, result)
+                    else -> failed(result as Exception)
                 }
             }
         }
     }
 
-    /** Pull-to-refresh: fresh copy of the page and pictures, with a working session. */
-    private fun pullRefresh() {
-        web.clearCache(true)
-        if (showingMessage || prefs.mode != "ha") {
-            if (showingMessage) { session = null; loadedConfig = ""; load() } else web.reload()
+    private fun connected(connector: Connector, r: Connector.Result) {
+        session = r.session
+        sessionAt = System.currentTimeMillis()
+        r.session?.let { setIngressCookie(it) }
+        val needPage = showingMessage || pulling || pageBase != r.base || (r.legacy && onScreen != null)
+        val wasPulling = pulling
+        if (r.legacy) { // nothing to keep: the page can't start without a connection
+            pulling = false
+            link = "online"
+            if (wasPulling) web.clearCache(true)
+            if (needPage) showPage(null) else { setLink("online"); openTarget() }
             return
         }
+        if (!wasPulling) {
+            link = "online"
+            if (needPage) showPage(if (r.list == null && store.state != null) store.copy() else null)
+            else { setLink("online"); openTarget() }
+        }
+        if (r.list == null && !wasPulling) return
+        val config = loadedConfig
+        // New version (or the first one): fetch it behind the page, a little later so it doesn't slow the feeds down.
         thread {
-            val ha = HaSession(prefs.haUrl, prefs.haToken)
-            val ok = session?.let { ha.validate(it) } == true
+            if (!wasPulling) Thread.sleep(3000)
+            val copy = try {
+                if (r.list == null) store.copy()
+                else if (config != loadedConfig) null
+                else store.sync(r.list, r.etag) { connector.download(it, r.session) }
+            } catch (e: Exception) { null }
             main.post {
-                if (ok) { sessionAt = System.currentTimeMillis(); web.reload() }
-                else { session = null; loadedConfig = ""; load() }
+                if (isDestroyed || config != loadedConfig) return@post
+                if (wasPulling) {
+                    pulling = false
+                    link = "online"
+                    if (copy == null) web.clearCache(true)
+                    showPage(copy)
+                    thread { store.tidy(copy) }
+                } else if (copy != null) switchTo(copy)
             }
         }
     }
 
-    private fun refreshSession() {
-        thread {
-            val ha = HaSession(prefs.haUrl, prefs.haToken)
-            val s = session
-            if (s != null && ha.validate(s)) { main.post { sessionAt = System.currentTimeMillis(); openTarget() }; return@thread }
-            try {
-                val fresh = ha.createSession()
-                main.post { session = fresh; sessionAt = System.currentTimeMillis(); setIngressCookie(fresh); openTarget() }
-            } catch (e: Exception) {
-                main.post { session = null; load() }
-            }
+    /** A newer version has arrived behind the page: change over if nobody is in the middle of something, otherwise next time. */
+    private fun switchTo(copy: PageStore.Copy) {
+        val old = onScreen
+        if (old == null || showingMessage) { thread { store.tidy(old) }; return } // the page on screen is already the new one
+        web.evaluateJavascript("(function(){return window.babyBusy?!!window.babyBusy():true})()") { busy ->
+            if (busy == "false" && onScreen === old && target == null) showPage(copy)
+            val shown = onScreen
+            thread { store.tidy(shown) }
         }
+    }
+
+    private fun failed(e: Exception) {
+        swipe.isRefreshing = false
+        if (pulling && !showingMessage) android.widget.Toast.makeText(this, "Can't connect right now", android.widget.Toast.LENGTH_LONG).show()
+        pulling = false
+        if (e is HaSession.Refused) { store.wipe(); onScreen = null } // this phone may no longer see the data
+        if (showingMessage || e is HaSession.Refused) {
+            link = "failed"
+            showMessage("Can't connect", e.message ?: "Check your internet connection and the settings.")
+        } else {
+            setLink("failed")
+            if (resumed) main.postDelayed(retry, 10_000)
+        }
+    }
+
+    /** Tell the page whether there is a connection. Pages from before add-on 1.14 don't listen. */
+    private fun setLink(state: String) {
+        link = state
+        if (!showingMessage) web.evaluateJavascript("window.babyLink&&window.babyLink('$state')", null)
+    }
+
+    /** Pull-to-refresh: the newest page and pictures, with a working session. */
+    private fun pullRefresh() {
+        if (showingMessage) { load(); return }
+        pulling = true
+        connect()
     }
 
     private fun setIngressCookie(s: String) {
@@ -237,6 +318,27 @@ class MainActivity : Activity() {
     }
 
     private inner class Client : WebViewClient() {
+        /** The page and its pictures come from this phone; everything else (the feeds) from the add-on. Runs in the background. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val copy = onScreen ?: return null
+            if (request.method != "GET") return null
+            val url = request.url.toString().substringBefore('#').substringBefore('?')
+            val base = Connector.base(prefs)
+            if (!url.startsWith(base)) return null
+            val name = url.removePrefix(base).ifEmpty { PageStore.PAGE }
+            val body = store.bytes(copy, name) ?: return null
+            val type = when (name.substringAfterLast('.')) {
+                "html" -> "text/html"
+                "png" -> "image/png"
+                "svg" -> "image/svg+xml"
+                "json" -> "application/json"
+                "webmanifest" -> "application/manifest+json"
+                else -> return null
+            }
+            return WebResourceResponse(type, if (type.startsWith("image/png")) null else "utf-8", 200, "OK",
+                mapOf("Cache-Control" to "no-store"), body.inputStream())
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
             val own = url.startsWith(prefs.haUrl.ifEmpty { "\u0000" }) || url.startsWith(prefs.directUrl.ifEmpty { "\u0000" })
@@ -260,6 +362,7 @@ class MainActivity : Activity() {
             if (url.startsWith("http")) { // the real Baby Feeds page, not the status card
                 showingMessage = false
                 view.clearHistory()
+                setLink(link) // in case it changed while the page was loading
                 openTarget()
             }
         }
@@ -268,7 +371,14 @@ class MainActivity : Activity() {
     /** Called from the web page (Settings tab and error screens). */
     private inner class Bridge {
         @JavascriptInterface fun openSettings() { main.post { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) } }
-        @JavascriptInterface fun reload() { main.post { session = null; loadedConfig = ""; load() } }
+        @JavascriptInterface fun reload() { main.post { load() } }
+        /** Starting from the last screen: what it showed, and whether there is a connection yet. */
+        @JavascriptInterface fun saved(): String = store.state ?: ""
+        @JavascriptInterface fun link(): String = link
+        @JavascriptInterface fun save(json: String) { if (link == "online" && configKey() == loadedConfig) store.state = json }
+        @JavascriptInterface fun retry() { main.post { connect() } }
+        /** Home Assistant no longer accepts the session. */
+        @JavascriptInterface fun expired() { main.post { if (!loading) { store.dropSession(); connect() } } }
         @JavascriptInterface fun isApp(): Boolean = true
         @JavascriptInterface fun checkForUpdate() { main.post { updater.check(manual = true) } }
         @JavascriptInterface fun version(): String = "1.0." + BuildConfig.VERSION_CODE
