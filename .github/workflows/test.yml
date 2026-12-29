@@ -34,12 +34,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [new, old]
+        addon: [new, old] # old: before 1.14, which can't start from the phone's copy
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        if: matrix.version == 'old'
-        with: { ref: main, path: before }
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -49,8 +46,7 @@ jobs:
           gradle-version: '8.10.2'
       - name: Build with a throw-away test certificate
         run: |
-          cd ${{ matrix.version == 'old' && 'before' || '.' }}
-          bash "$GITHUB_WORKSPACE/startup-test/prepare.sh" app /tmp/certs
+          bash startup-test/prepare.sh app /tmp/certs
           gradle assembleDebug --no-daemon
       - name: Pretend Home Assistant, 100 ms away
         run: |
@@ -72,4 +68,4 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: python3 startup-test/run.py ${{ matrix.version == 'old' && 'before/' || '' }}app/build/outputs/apk/debug/app-debug.apk ${{ matrix.version == 'old' && '--old' || '' }}
+          script: python3 startup-test/run.py app/build/outputs/apk/debug/app-debug.apk ${{ matrix.addon == 'old' && '--old' || '' }}

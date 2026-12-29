@@ -1,5 +1,5 @@
 """Starts the app on an emulator against mock-ha.js: measures how long a cold start takes and checks what happens when
-things go wrong. Usage: run.py <apk> [--old]   (--old: an app and add-on from before the fast start, times only)"""
+things go wrong. Usage: run.py <apk> [--old]   (--old: with an add-on from before the fast start, times only)"""
 import json, re, ssl, statistics, subprocess, sys, time, urllib.request
 
 APK, OLD = sys.argv[1], '--old' in sys.argv
@@ -66,7 +66,7 @@ ctl(old='1' if OLD else '', version=1, path='first', token='test-token', kill=1)
 
 start(); wait('fresh'); time.sleep(12)  # the first start ever, then time to store the page
 if OLD:
-    times('1.0.12, cold start'); sys.exit()
+    times('add-on before 1.14, cold start'); sys.exit()
 
 times('new, opened again within 10 minutes')
 times('new, last session gone', kill=1)
